@@ -1101,6 +1101,7 @@ useEffect(() => {
 
 
   const [deletedChatMode, setDeletedChatMode] = useState(false);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [chatUserId, setChatUserId] =
     useState<string | null>(null);
   // Aynı sohbet için eşzamanlı okundu güncellemelerini önle.
@@ -1412,7 +1413,10 @@ setProfile(old => ({
   // KULLANICI VERİLERİ
   // ---------------------------------------------------
 
+  const userDataRequestRef = useRef(0);
+
   const loadUserData = useCallback(async () => {
+    const requestId = ++userDataRequestRef.current;
     if (!userId) {
       setFavoriteIds([]);
       setMessages([]);
@@ -1472,6 +1476,8 @@ setProfile(old => ({
         }),
     ]);
 
+    if (requestId !== userDataRequestRef.current) return;
+
     if (!favoriteResult.error) {
       setFavoriteIds(
         (favoriteResult.data || []).map(
@@ -1501,6 +1507,7 @@ setProfile(old => ({
           .from("ilanlar")
           .select(LISTING_COLUMNS)
           .in("id", ids);
+        if (requestId !== userDataRequestRef.current) return;
         if (!requestedError) setRequestedListings((requestedData || []) as Listing[]);
         else setRequestedListings([]);
       } else {
@@ -1585,7 +1592,23 @@ setProfile(old => ({
           }
         }
       )
-      .subscribe();
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "sohbet_gizlenen_mesajlar",
+          filter: `kullanici_id=eq.${userId}`,
+        },
+        () => {
+          void loadUserData();
+        }
+      )
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") {
+          void loadUserData();
+        }
+      });
 
     return () => {
       supabase.removeChannel(channel);
@@ -1769,7 +1792,7 @@ async function sozlesmeyiKaydet() {
   useEffect(() => {
     if (page !== "chat" || !userId || !chatUserId || !selectedListing || readingMessagesRef.current) return;
     const ids = messages
-      .filter((m) => m.ilan_id === selectedListing.id &&
+      .filter((m) => (activeConversationId ? m.sohbet_id === activeConversationId : m.ilan_id === selectedListing.id) &&
         m.alici_id === userId && m.gonderen_id === chatUserId && !m.okundu)
       .map((m) => m.id);
     if (!ids.length) return;
@@ -1797,7 +1820,7 @@ async function sozlesmeyiKaydet() {
       }
     })();
     return () => { cancelled = true; };
-  }, [page, userId, chatUserId, selectedListing, messages]);
+  }, [page, userId, chatUserId, selectedListing, messages, activeConversationId]);
 
   // ---------------------------------------------------
   // NAVİGASYON
@@ -2135,7 +2158,7 @@ async function sozlesmeyiKaydet() {
 
   function openChat(
     item: Listing,
-    otherUserId?: string | null
+    otherUserId?: string | null, conversationId?: string | null
   ) {
     if (requireLogin() || !userId) return;
 
@@ -2148,10 +2171,70 @@ async function sozlesmeyiKaydet() {
     }
     // Silinen hesabın kimliği null olabilir: geçmişi salt okunur aç.
     setDeletedChatMode(!other);
+    setActiveConversationId(conversationId ?? null);
     setSelectedListing(item);
     setChatUserId(other || "");
     setMessageDraft("");
     setPage("chat");
+  }
+
+  function confirmDeleteConversation(sohbetId?: string | null) {
+    if (!userId || busy) return;
+
+    if (!sohbetId) {
+      Alert.alert("Sohbeti sil", "Silinecek sohbet bulunamadı.");
+      return;
+    }
+
+    setChatOptionsOpen(false);
+
+    Alert.alert(
+      "Sohbeti sil",
+      "Sohbet geçmişi yalnızca senin hesabından kaldırılacak. Karşı tarafın mesajları silinmeyecek.",
+      [
+        { text: "Vazgeç", style: "cancel" },
+        {
+          text: "Sohbeti Sil",
+          style: "destructive",
+          onPress: () => {
+            void deleteConversation(sohbetId);
+          },
+        },
+      ]
+    );
+  }
+
+  async function deleteConversation(sohbetId: string) {
+    if (!userId || busy) return;
+
+    setBusy(true);
+
+    try {
+      const { error } = await supabase.rpc("sohbeti_sil", {
+        p_sohbet_id: sohbetId,
+      });
+
+      if (error) throw error;
+
+      setMessages((old) =>
+        old.filter((m) => m.sohbet_id !== sohbetId)
+      );
+
+      setChatOptionsOpen(false);
+      setMessageDraft("");
+      setSelectedListing(null);
+      setChatUserId("");
+      setDeletedChatMode(false);
+      setActiveConversationId(null);
+      setTab("mesajlar");
+      setPage("main");
+
+      await loadUserData();
+    } catch (error) {
+      Alert.alert("Sohbet silinemedi", errorOf(error));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function sendMessage() {
@@ -2907,15 +2990,16 @@ async function sozlesmeyiKaydet() {
   // scrollToEnd zamanlamasına bağımlı değildir.
   const chatMessages = messages.filter(
     (item) =>
-      item.ilan_id === selectedListing?.id &&
-      (deletedChatMode
-        ? (item.gonderen_id === userId || item.alici_id === userId)
-        : (item.gonderen_id === chatUserId || item.alici_id === chatUserId))
+      activeConversationId
+        ? item.sohbet_id === activeConversationId
+        : !deletedChatMode &&
+          item.ilan_id === selectedListing?.id &&
+          (item.gonderen_id === chatUserId || item.alici_id === chatUserId)
   ).sort((a, b) =>
     new Date(b.olusturulma_tarihi).getTime() - new Date(a.olusturulma_tarihi).getTime()
   );
   const chatListRef = useRef<FlatList<Message>>(null);
-  const currentChatKey = `${selectedListing?.id ?? ""}:${chatUserId ?? ""}:${deletedChatMode}`;
+  const currentChatKey = activeConversationId ?? `${selectedListing?.id ?? ""}:${chatUserId ?? ""}:${deletedChatMode}`;
 
   // Sohbet kişisi ve ilan bilgileri farklı kaynaklardan alınır.
   // Profil erişimi RLS ile kısıtlıysa web ile ortak güvenli RPC kullanılır.
@@ -3012,7 +3096,7 @@ async function sozlesmeyiKaydet() {
           : message.gonderen_id;
 
       result.set(
-        `${message.ilan_id}-${other ?? "silinmis"}`,
+        message.sohbet_id ?? `${message.ilan_id}-${other ?? "silinmis"}`,
         message
       );
     });
@@ -4292,7 +4376,19 @@ if (authOpen) {
               <TouchableOpacity style={[styles.messageOptionRow, styles.messageOptionDanger]} onPress={() => { setChatOptionsOpen(false); if (chatUserId) openSafetyReport("kullanici", chatUserId); }}>
                 <Flag size={21} color={C.red} /><Text style={[styles.messageOptionText, { color: C.red }]}>Şikâyet Et</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.messageOptionsCancel} onPress={() => setChatOptionsOpen(false)}><Text style={styles.messageOptionsCancelText}>İptal</Text></TouchableOpacity>
+              {chatMessages.length > 0 && chatMessages[0]?.sohbet_id && (
+                <TouchableOpacity
+                  style={[styles.messageOptionRow, styles.messageOptionDanger]}
+                  disabled={busy}
+                  onPress={() => confirmDeleteConversation(chatMessages[0]?.sohbet_id)}
+                >
+                  <X size={21} color={C.red} />
+                  <Text style={[styles.messageOptionText, { color: C.red }]}>
+                    Sohbeti Sil
+                  </Text>
+                </TouchableOpacity>
+              )}
+<TouchableOpacity style={styles.messageOptionsCancel} onPress={() => setChatOptionsOpen(false)}><Text style={styles.messageOptionsCancelText}>İptal</Text></TouchableOpacity>
             </View>
           </View>
         </Modal>
@@ -4323,7 +4419,7 @@ if (authOpen) {
             key={currentChatKey}
             ref={chatListRef}
             data={chatMessages}
-            inverted
+            inverted={chatMessages.length > 0}
             keyExtractor={(item) => String(item.id)}
             contentContainerStyle={styles.chatList}
             renderItem={({ item }) => {
@@ -5595,10 +5691,7 @@ if (authOpen) {
           key="messages-list"
           data={(unreadMessagesOnly
             ? conversations.filter((item) => messages.some((m) =>
-                m.ilan_id === item.ilan_id && m.alici_id === userId &&
-                !m.okundu &&
-                m.gonderen_id === (item.gonderen_id === userId
-                  ? item.alici_id : item.gonderen_id)))
+                !!item.sohbet_id && m.sohbet_id === item.sohbet_id && m.alici_id === userId && !m.okundu))
             : conversations).filter((item) => {
               const term = messageSearch.trim().toLocaleLowerCase("tr-TR");
               if (!term) return true;
@@ -5612,7 +5705,7 @@ if (authOpen) {
                 ? item.alici_id
                 : item.gonderen_id;
 
-            return `${item.ilan_id}-${other}`;
+            return item.sohbet_id ?? `${item.ilan_id}-${other}`;
           }}
           contentContainerStyle={styles.messageListContent}
           showsVerticalScrollIndicator={false}
@@ -5674,9 +5767,11 @@ if (authOpen) {
             return (
               <TouchableOpacity
                 style={styles.messageConversationRow}
+                onLongPress={() => confirmDeleteConversation(item.sohbet_id)}
+                delayLongPress={500}
                 onPress={() => {
                   if (listing) {
-                    openChat(listing, other);
+                    openChat(listing, other, item.sohbet_id);
                   } else {
                     Alert.alert(
                       "Sohbet açılamadı",
@@ -5707,7 +5802,7 @@ if (authOpen) {
                     <Text style={styles.messageRowPreview} numberOfLines={1}>
                       {item.mesaj === "[PG_GORSEL_SILINDI]" ? "Bu görsel artık kullanılamıyor" : item.mesaj.startsWith("[PG_FOTO]") ? "📷 Fotoğraf" : item.mesaj.startsWith("[PG_KONUM]") ? "📍 Konum" : item.mesaj}
                     </Text>
-                    {messages.some(m => m.ilan_id === item.ilan_id && m.alici_id === userId && m.gonderen_id === other && !m.okundu) && (
+                    {messages.some(m => !!item.sohbet_id && m.sohbet_id === item.sohbet_id && m.alici_id === userId && !m.okundu) && (
                       <View style={styles.messageUnreadDot} />
                     )}
                   </View>
