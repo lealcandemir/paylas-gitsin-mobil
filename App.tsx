@@ -1153,6 +1153,7 @@ const [sozlesmeKontrol, setSozlesmeKontrol] = useState<{
 
 const [sozlesmeRetry, setSozlesmeRetry] = useState(0);
 const [sozlesmeKabul, setSozlesmeKabul] = useState(false);
+const [yasOnayi, setYasOnayi] = useState(false);
 const [sozlesmeSaving, setSozlesmeSaving] = useState(false);
   const [profileSaving, setProfileSaving] = useState(false);
   const [profilePhotoBusy, setProfilePhotoBusy] = useState(false);
@@ -1175,6 +1176,7 @@ const [sozlesmeSaving, setSozlesmeSaving] = useState(false);
 
 useEffect(() => {
   setSozlesmeKabul(false);
+  setYasOnayi(false);
   setSozlesmeKontrol(null);
   setSozlesmeSaving(false);
 
@@ -1191,6 +1193,7 @@ useEffect(() => {
         .eq("sozlesme_surumu", "2026-12-05")
         .eq("kvkk_surumu", "2026-12-05")
         .eq("gizlilik_surumu", "2026-12-05")
+        .not("yas_onay_tarihi", "is", null)
         .maybeSingle();
 
       if (error) throw error;
@@ -1659,7 +1662,7 @@ setProfile(old => ({
 
 
 async function sozlesmeyiKaydet() {
-  if (!userId || !sozlesmeKabul || sozlesmeSaving) return;
+  if (!userId || !sozlesmeKabul || !yasOnayi || sozlesmeSaving) return;
 
   setSozlesmeSaving(true);
 
@@ -1676,7 +1679,7 @@ async function sozlesmeyiKaydet() {
     }
 
     const { error } = await supabase.rpc(
-      "sozlesmeyi_kabul_et_v2", { p_surum: "2026-12-05" }
+      "sozlesmeyi_kabul_et_v3", { p_surum: "2026-12-05", p_yas_onayi: yasOnayi }
     );
 
     if (error) throw error;
@@ -1688,6 +1691,7 @@ async function sozlesmeyiKaydet() {
       .eq("sozlesme_surumu", "2026-12-05")
       .eq("kvkk_surumu", "2026-12-05")
       .eq("gizlilik_surumu", "2026-12-05")
+        .not("yas_onay_tarihi", "is", null)
       .maybeSingle();
 
     if (kontrolHatasi) throw kontrolHatasi;
@@ -3279,7 +3283,7 @@ if (
               marginVertical: 20,
               lineHeight: 22,
             }}>
-              Devam etmeden önce aşağıdaki belgeleri incele.
+              Paylaş Gitsin üyeliği için 18 yaşını doldurmuş olman gerekmektedir. Devam etmeden önce aşağıdaki belgeleri incele.
             </Text>
 
             {[
@@ -3332,6 +3336,52 @@ if (
               disabled={sozlesmeSaving}
               accessibilityRole="checkbox"
               accessibilityState={{
+                checked: yasOnayi,
+              }}
+              onPress={() => setYasOnayi(v => !v)}
+              style={{
+                flexDirection: "row",
+                alignItems: "flex-start",
+                marginVertical: 20,
+              }}
+            >
+              <View style={{
+                width: 24,
+                height: 24,
+                borderRadius: 6,
+                borderWidth: 2,
+                borderColor: "#6D28D9",
+                backgroundColor: yasOnayi
+                  ? "#6D28D9"
+                  : "#FFFFFF",
+                alignItems: "center",
+                justifyContent: "center",
+                marginRight: 12,
+              }}>
+                {yasOnayi && (
+                  <Text style={{
+                    color: "#FFFFFF",
+                    fontWeight: "800",
+                  }}>
+                    ✓
+                  </Text>
+                )}
+              </View>
+
+              <Text style={{
+                flex: 1,
+                color: "#40364D",
+                fontSize: 14,
+                lineHeight: 21,
+              }}>
+                18 yaşımı doldurduğumu beyan ediyorum.
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              disabled={sozlesmeSaving}
+              accessibilityRole="checkbox"
+              accessibilityState={{
                 checked: sozlesmeKabul,
               }}
               onPress={() => setSozlesmeKabul(v => !v)}
@@ -3377,11 +3427,11 @@ if (
             </TouchableOpacity>
 
             <TouchableOpacity
-              disabled={!sozlesmeKabul || sozlesmeSaving}
+              disabled={!sozlesmeKabul || !yasOnayi || sozlesmeSaving}
               onPress={sozlesmeyiKaydet}
               style={{
                 backgroundColor:
-                  sozlesmeKabul && !sozlesmeSaving
+                  sozlesmeKabul && yasOnayi && !sozlesmeSaving
                     ? "#6D28D9"
                     : "#C4B5DC",
                 padding: 17,
@@ -3457,7 +3507,46 @@ if (
         </TouchableOpacity>
 
       </View>
-    </ScrollView>
+          <TouchableOpacity
+        disabled={busy || sozlesmeSaving}
+        onPress={confirmDeleteAccount}
+        accessibilityRole="button"
+        style={{
+          marginTop: 18,
+          padding: 14,
+          opacity: busy || sozlesmeSaving ? 0.5 : 1
+        }}
+      >
+        <Text style={{
+          color: "#DC2626",
+          textAlign: "center",
+          fontWeight: "700"
+        }}>
+          {busy ? "İşlem yapılıyor..." : "Hesabımı Kalıcı Sil"}
+        </Text>
+      </TouchableOpacity>
+<TouchableOpacity
+        onPress={async () => {
+          try {
+            await SozlesmeWebBrowser.openBrowserAsync(
+              "https://paylasgitsin.tr/destek"
+            );
+          } catch {
+            Alert.alert("Hata", "Destek sayfası açılamadı.");
+          }
+        }}
+        accessibilityRole="button"
+        style={{ padding: 14, marginTop: 8 }}
+      >
+        <Text style={{
+          color: "#7C3AED",
+          textAlign: "center",
+          fontWeight: "700"
+        }}>
+          Destek ve İletişim
+        </Text>
+      </TouchableOpacity>
+</ScrollView>
   );
 }
 
@@ -5228,7 +5317,35 @@ if (authOpen) {
 
                 </>
               )}
-              {tab === "kesfet" && !IS_EXPO_GO && (<> <TouchableOpacity
+              {tab === "kesfet" && (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  onPress={async () => {
+                    try {
+                      await SozlesmeWebBrowser.openBrowserAsync(
+                        "https://paylasgitsin.tr/destek"
+                      );
+                    } catch {
+                      Alert.alert("Hata", "Destek sayfası açılamadı.");
+                    }
+                  }}
+                  style={{
+                    alignSelf: "flex-end",
+                    paddingVertical: 8,
+                    paddingHorizontal: 8,
+                  }}
+                >
+                  <Text style={{
+                    color: "#7C3AED",
+                    fontSize: 12,
+                    fontWeight: "700",
+                  }}>
+                    Destek ve İletişim
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+{tab === "kesfet" && !IS_EXPO_GO && (<> <TouchableOpacity
                     onPress={openAdsPrivacyOptions}
                     accessibilityRole="button"
                     style={{
@@ -6077,6 +6194,20 @@ if (authOpen) {
               onPress={openAdsPrivacyOptions}
             />
           )}
+
+          <ActionButton
+            title="Destek ve İletişim"
+            Icon={ShieldCheck}
+            onPress={async () => {
+              try {
+                await SozlesmeWebBrowser.openBrowserAsync(
+                  "https://paylasgitsin.tr/destek"
+                );
+              } catch {
+                Alert.alert("Hata", "Destek sayfası açılamadı.");
+              }
+            }}
+          />
 
           <ActionButton
             title="Güvenli Çıkış Yap"

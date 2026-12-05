@@ -37,6 +37,7 @@ export default function AuthScreen({ onClose }: Props) {
   const [email, setEmail] = useState("");
   const [sifre, setSifre] = useState("");
   const [sozlesmeOnay, setSozlesmeOnay] = useState(false);
+  const [yasOnayi, setYasOnayi] = useState(false);
   const [yukleniyor, setYukleniyor] = useState(false);
   const [googleYukleniyor, setGoogleYukleniyor] = useState(false);
   const [appleYukleniyor, setAppleYukleniyor] = useState(false);
@@ -52,7 +53,8 @@ export default function AuthScreen({ onClose }: Props) {
     const temizEmail = email.trim();
     if (!temizEmail || !sifre) { setMesaj("E-posta ve şifreni doldurmalısın."); return; }
     if (mod === "kayit" && sifre.length < 8) { setMesaj("Şifre en az 8 karakter olmalı."); return; }
-    if (mod === "kayit" && !sozlesmeOnay) { setMesaj("Kullanıcı Sözleşmesi'ni kabul etmelisin."); return; }
+    if (mod === "kayit" && !yasOnayi) { setMesaj("Üye olmak için 18 yaşını doldurmuş olmalısın."); return; }
+    if (mod === "kayit" && (!sozlesmeOnay || !yasOnayi)) { setMesaj("Kullanıcı Sözleşmesi'ni kabul etmelisin."); return; }
     try {
       const bytes = await Crypto.getRandomBytesAsync(24);
       const state = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
@@ -163,7 +165,8 @@ export default function AuthScreen({ onClose }: Props) {
   async function googleIleGiris() {
     if (googleYukleniyor || yukleniyor) return;
 
-    if (mod === "kayit" && !sozlesmeOnay) {
+    if (mod === "kayit" && !yasOnayi) { setMesaj("Üye olmak için 18 yaşını doldurmuş olmalısın."); return; }
+    if (mod === "kayit" && (!sozlesmeOnay || !yasOnayi)) {
       setMesaj(
         "Üye olmak için önce Kullanıcı Sözleşmesi'ni kabul etmelisin."
       );
@@ -292,7 +295,8 @@ export default function AuthScreen({ onClose }: Props) {
   // iOS native Apple Sign In: raw nonce is sent to Supabase, SHA-256 nonce to Apple.
   async function appleIleGiris() {
     if (Platform.OS !== "ios" || yukleniyor || googleYukleniyor || appleYukleniyor) return;
-    if (mod === "kayit" && !sozlesmeOnay) {
+    if (mod === "kayit" && !yasOnayi) { setMesaj("Üye olmak için 18 yaşını doldurmuş olmalısın."); return; }
+    if (mod === "kayit" && (!sozlesmeOnay || !yasOnayi)) {
       setMesaj("Üye olmak için önce Kullanıcı Sözleşmesi'ni kabul etmelisin.");
       return;
     }
@@ -508,6 +512,25 @@ onClose();
             <View style={styles.sozlesmeKutu}>
               <TouchableOpacity
                 style={styles.sozlesmeSatir}
+                disabled={islemVar}
+                onPress={() => setYasOnayi(v => !v)}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: yasOnayi }}
+              >
+                <View style={[
+                  styles.checkbox,
+                  yasOnayi && styles.checkboxAktif
+                ]}>
+                  {yasOnayi && (
+                    <Text style={styles.checkIsareti}>✓</Text>
+                  )}
+                </View>
+                <Text style={styles.sozlesmeYazi}>
+                  18 yaşımı doldurduğumu beyan ediyorum.
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.sozlesmeSatir}
                 onPress={() =>
                   setSozlesmeOnay(
                     !sozlesmeOnay
@@ -608,14 +631,14 @@ onClose();
               styles.anaButon,
               (islemVar ||
                 (mod === "kayit" &&
-                  !sozlesmeOnay)) &&
+                  (!sozlesmeOnay || !yasOnayi))) &&
                 styles.pasifButon,
             ]}
             onPress={devamEt}
             disabled={
               islemVar ||
               (mod === "kayit" &&
-                !sozlesmeOnay)
+                (!sozlesmeOnay || !yasOnayi))
             }
           >
             {yukleniyor || captchaCalisiyor ? (
