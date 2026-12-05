@@ -1187,9 +1187,9 @@ useEffect(() => {
         .from("sozlesme_onaylari")
         .select("id")
         .eq("kullanici_id", userId)
-        .eq("sozlesme_surumu", "2026-11-07")
-        .eq("kvkk_surumu", "2026-11-07")
-        .eq("gizlilik_surumu", "2026-11-07")
+        .eq("sozlesme_surumu", "2026-12-05")
+        .eq("kvkk_surumu", "2026-12-05")
+        .eq("gizlilik_surumu", "2026-12-05")
         .maybeSingle();
 
       if (error) throw error;
@@ -1653,7 +1653,7 @@ async function sozlesmeyiKaydet() {
     }
 
     const { error } = await supabase.rpc(
-      "sozlesmeyi_kabul_et"
+      "sozlesmeyi_kabul_et_v2", { p_surum: "2026-12-05" }
     );
 
     if (error) throw error;
@@ -1662,9 +1662,9 @@ async function sozlesmeyiKaydet() {
       .from("sozlesme_onaylari")
       .select("id")
       .eq("kullanici_id", userId)
-      .eq("sozlesme_surumu", "2026-11-07")
-      .eq("kvkk_surumu", "2026-11-07")
-      .eq("gizlilik_surumu", "2026-11-07")
+      .eq("sozlesme_surumu", "2026-12-05")
+      .eq("kvkk_surumu", "2026-12-05")
+      .eq("gizlilik_surumu", "2026-12-05")
       .maybeSingle();
 
     if (kontrolHatasi) throw kontrolHatasi;
@@ -3201,15 +3201,15 @@ if (
             {[
               {
                 baslik: "Kullanıcı Sözleşmesi",
-                yol: "/kullanici-sozlesmesi",
+                yol: "/hukuki/2026-12-05/kullanici-sozlesmesi",
               },
               {
                 baslik: "Gizlilik Politikası",
-                yol: "/gizlilik-politikasi",
+                yol: "/hukuki/2026-12-05/gizlilik-politikasi",
               },
               {
                 baslik: "KVKK Aydınlatma Metni",
-                yol: "/kvkk",
+                yol: "/hukuki/2026-12-05/kvkk",
               },
             ].map((belge) => (
               <TouchableOpacity

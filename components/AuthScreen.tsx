@@ -1,4 +1,4 @@
-
+﻿
 import React, { useState } from "react";
 import {
   ActivityIndicator,
@@ -549,7 +549,7 @@ onClose();
               <TouchableOpacity
                 onPress={() =>
                   linkAc(
-                    "/kullanici-sozlesmesi"
+                    "/hukuki/2026-12-05/kullanici-sozlesmesi"
                   )
                 }
               >
@@ -566,7 +566,7 @@ onClose();
               <TouchableOpacity
                 onPress={() =>
                   linkAc(
-                    "/gizlilik-politikasi"
+                    "/hukuki/2026-12-05/gizlilik-politikasi"
                   )
                 }
               >
@@ -581,7 +581,7 @@ onClose();
 
               <TouchableOpacity
                 onPress={() =>
-                  linkAc("/kvkk")
+                  linkAc("/hukuki/2026-12-05/kvkk")
                 }
               >
                 <Text
