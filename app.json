@@ -1,0 +1,68 @@
+{
+  "expo": {
+    "name": "Paylas Gitsin",
+    "slug": "paylas-gitsin-mobil",
+    "scheme": "paylasgitsin",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.paylasgitsin.mobil",
+      "usesAppleSignIn": true,
+      "infoPlist": {
+        "CFBundleDisplayName": "Paylaş Gitsin",
+        "CFBundleDevelopmentRegion": "tr",
+        "CFBundleLocalizations": [
+          "tr",
+          "en"
+        ],
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "com.paylasgitsin.mobil",
+      "googleServicesFile": "./google-services.json",
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "ee58ce3e-0e30-4c42-b0cd-db3074b52757"
+      }
+    },
+    "owner": "lealcandemir",
+    "plugins": [
+      "expo-web-browser",
+      "expo-apple-authentication",
+      "expo-asset",
+      [
+        "react-native-google-mobile-ads",
+        {
+          "iosAppId": "ca-app-pub-4340749598602071~1774217171",
+          "androidAppId": "ca-app-pub-4340749598602071~1777427465",
+          "delayAppMeasurementInit": true
+        }
+      ],
+      "expo-status-bar",
+      [
+    "expo-build-properties",
+    {
+        "android": {
+            "enableMinifyInReleaseBuilds": false,
+            "enableShrinkResourcesInReleaseBuilds": false
+        }
+    }
+]
+    ]
+  }
+}
