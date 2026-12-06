@@ -1,4 +1,4 @@
-﻿import * as Notifications from "expo-notifications";
+import * as Notifications from "expo-notifications";
 import React, {
   useCallback,
   useEffect,
@@ -40,7 +40,7 @@ const IS_EXPO_GO = Constants.appOwnership === "expo";
 const AdsModule: typeof import("react-native-google-mobile-ads") | null =
   IS_EXPO_GO ? null : require("react-native-google-mobile-ads");
 
-const ADS_TEST_MODE = true;
+const ADS_TEST_MODE = false;
 const ADS_DEBUG_MODE = false;
 
 let adsInitPromise: Promise<boolean> | null = null;
