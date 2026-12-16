@@ -1,4 +1,4 @@
-import * as Notifications from "expo-notifications";
+﻿import * as Notifications from "expo-notifications";
 import React, {
   useCallback,
   useEffect,
@@ -7,6 +7,10 @@ import React, {
   useState,
 } from "react";
 import * as SozlesmeWebBrowser from "expo-web-browser";
+import {
+  getTrackingPermissionsAsync,
+  requestTrackingPermissionsAsync,
+} from "expo-tracking-transparency";
 
 import {
   ActivityIndicator,
@@ -64,6 +68,13 @@ function initializeAds(): Promise<boolean> {
 
     adsInitPromise = (async () => {
       try {
+        if (Platform.OS === "ios") {
+  const { status } = await getTrackingPermissionsAsync();
+
+  if (status === "undetermined") {
+    await requestTrackingPermissionsAsync();
+  }
+}
         const consent = await ads.AdsConsent.gatherConsent();
 
         if (!consent.canRequestAds) {

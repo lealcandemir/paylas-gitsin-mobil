@@ -8,7 +8,7 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
-      "supportsTablet": true,
+      "supportsTablet": false,
       "bundleIdentifier": "com.paylasgitsin.mobil",
       "usesAppleSignIn": true,
       "infoPlist": {
@@ -24,12 +24,7 @@
     "android": {
       "package": "com.paylasgitsin.mobil",
       "googleServicesFile": "./google-services.json",
-      "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
-      },
+      "icon": "./assets/icon.png",
       "predictiveBackGestureEnabled": false
     },
     "web": {
@@ -55,13 +50,28 @@
       ],
       "expo-status-bar",
       [
-    "expo-build-properties",
-    {
-        "android": {
+        "expo-build-properties",
+        {
+          "android": {
             "enableMinifyInReleaseBuilds": false,
             "enableShrinkResourcesInReleaseBuilds": false
+          }
         }
-    }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#FFFFFF"
+        }
+      ],
+      [
+  "expo-tracking-transparency",
+  {
+    "userTrackingPermission": "Reklamların sunulması ve reklam performansının ölçülmesi için cihazınızın takip edilmesine izin veriyor musunuz?"
+  }
 ]
     ]
   }
