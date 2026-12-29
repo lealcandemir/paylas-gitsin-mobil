@@ -1,4 +1,4 @@
-﻿import * as Notifications from "expo-notifications";
+import * as Notifications from "expo-notifications";
 import React, {
   useCallback,
   useEffect,
@@ -147,7 +147,7 @@ async function openAdsPrivacyOptions() {
   }
 }
 
-function SafeBannerAd({ context }: { context: string }) {
+function SafeBannerAd({ context, feed = false }: { context: string; feed?: boolean }) {
   const [adsReady, setAdsReady] = useState(false);
   const [adLoaded, setAdLoaded] = useState(false);
   const [adFailed, setAdFailed] = useState(false);
@@ -183,7 +183,7 @@ function SafeBannerAd({ context }: { context: string }) {
     };
   }, []);
 
-  if (width < 348) {
+  if (width < (feed ? 350 : 348)) {
     return ADS_DEBUG_MODE ? (
       <Text style={{ padding: 10, color: "#777777" }}>
         Reklam icin ekran genisligi yetersiz: {width}
@@ -212,7 +212,7 @@ function SafeBannerAd({ context }: { context: string }) {
       }) || TestIds.BANNER;
 
   return (
-    <View style={styles.feedAdContainer}>
+    <View style={[styles.feedAdContainer, feed && styles.newFeedAd]}>
       <Text style={styles.feedAdLabel}>REKLAM</Text>
 
       {ADS_DEBUG_MODE && !adLoaded && (
@@ -247,6 +247,7 @@ import {
   Check,
   CheckCircle2,
   ChevronRight,
+  ChevronDown,
   Clock3,
   Gift,
   Heart,
@@ -293,6 +294,8 @@ import {
   Tent,
   Navigation,
   Zap,
+  LayoutGrid,
+  Laptop,
 } from "lucide-react-native";
 
 import * as ImagePicker from "expo-image-picker";
@@ -337,6 +340,45 @@ const C = {
   red: "#C4334C",
   redSoft: "#FFF0F2",
 };
+
+// Yeni Keşfet ve Favoriler görünümü; diğer ekranların C teması korunur.
+const F = {
+  purple: "#5A169F",
+  orange: "#FF6A0A",
+  ink: "#14132B",
+  muted: "#62627A",
+  border: "#E8E8EE",
+  surface: "#F4F4F7",
+  white: "#FFFFFF",
+};
+
+const feedCategoryColors = [
+  ["#EDE5FB", "#5A169F"], ["#FFF0E3", "#C64D00"],
+  ["#E6EFFE", "#1D5FD1"], ["#F1E9FC", "#6D28B8"],
+  ["#FDE8EF", "#D92662"], ["#E8F6EC", "#16854A"],
+  ["#FFF0E3", "#C64D00"], ["#E6F4F0", "#147A65"],
+  ["#E6EFFE", "#1D5FD1"], ["#F1E9FC", "#6D28B8"],
+  ["#E8F6EC", "#16854A"], ["#FFF0E3", "#C64D00"],
+  ["#E6EFFE", "#1D5FD1"], ["#EDE5FB", "#5A169F"],
+] as const;
+
+const feedShortCategoryLabels: Record<string, string> = {
+  "Giyim & Aksesuar": "Giyim",
+  "Kitap & Kırtasiye": "Kitap",
+  "Evcil Hayvan Ürünleri": "Evcil Hayvan",
+};
+
+function feedListingAge(value?: string | null) {
+  if (!value) return "";
+  const time = new Date(value).getTime();
+  if (!Number.isFinite(time)) return "";
+  const minutes = Math.max(0, Math.floor((Date.now() - time) / 60000));
+  if (minutes < 1) return "Şimdi";
+  if (minutes < 60) return `${minutes} dk`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)} sa`;
+  if (minutes < 10080) return `${Math.floor(minutes / 1440)} gün`;
+  return new Date(time).toLocaleDateString("tr-TR", { day: "numeric", month: "short" });
+}
 
 type Tab = "kesfet" | "favoriler" | "ilan" | "mesajlar" | "profil";
 
@@ -1025,6 +1067,8 @@ function PrivateChatPhoto({ path }: { path: string }) {
 }
 
 export default function App() {
+  const { width: feedWindowWidth } = useWindowDimensions();
+  const feedCategoryWidth = Math.min(54, Math.max(44, (feedWindowWidth - 28 - 35) / 6));
   const [tab, setTab] = useState<Tab>("kesfet");
   const [page, setPage] = useState<Page>("main");
 
@@ -2978,6 +3022,16 @@ async function sozlesmeyiKaydet() {
 
   // İki sütunlu ilan akışı: her 4 ilandan sonra tam genişlikte reklam.
   // Favorilerde reklam gösterilmez.
+  const feedHasFilters = !!search.trim() || category !== "Tümü" || !!citySearch || !!districtSearch || onlyUrgent;
+
+  function resetFeedFilters() {
+    setSearch("");
+    setCitySearch("");
+    setDistrictSearch("");
+    setCategory("Tümü");
+    setOnlyUrgent(false);
+  }
+
   const feedRows = useMemo(() => {
     const rows: Array<
       | { type: "listings"; key: string; items: Listing[] }
@@ -2987,12 +3041,12 @@ async function sozlesmeyiKaydet() {
       const items = visibleListings.slice(i, i + 2);
       rows.push({ type: "listings", key: `listings-${items[0].id}`, items });
       const shown = i + items.length;
-      if (tab === "kesfet" && shown % 4 === 0 && shown < visibleListings.length) {
+      if (tab === "kesfet" && !IS_EXPO_GO && !loading && !loadError && shown % 4 === 0) {
         rows.push({ type: "ad", key: `ad-${shown}` });
       }
     }
     return rows;
-  }, [visibleListings, tab]);
+  }, [visibleListings, tab, loading, loadError]);
 
   const unreadCount = notifications.filter(
     (item) => !item.okundu
@@ -3149,91 +3203,117 @@ async function sozlesmeyiKaydet() {
   // İLAN KARTI
   // ---------------------------------------------------
 
-  function ListingCard({
-    item,
-  }: {
-    item: Listing;
-  }) {
+  function ListingCard({ item }: { item: Listing }) {
     const photo = photoOf(item);
     const favorite = favoriteIds.includes(item.id);
+    const age = feedListingAge(item.olusturulma_tarihi);
+    const urgent = !!item.acil_mi && !!item.acil_bitis_tarihi &&
+      new Date(item.acil_bitis_tarihi).getTime() > Date.now();
 
     return (
-      <TouchableOpacity
-        activeOpacity={0.86}
-        style={styles.listingCard}
-        onPress={() => openListing(item)}
-      >
-        <View style={styles.listingImageArea}>
-          {photo ? (
-            <Image
-              source={{ uri: photo }}
-              style={styles.listingImage as ImageStyle}
-              resizeMode="cover"
-            />
-          ) : (
-            <Package
-              size={48}
-              color="#A88FC7"
-              strokeWidth={1.4}
-            />
-          )}
-
-          <View style={styles.freeBadge}>
-            <Text style={styles.freeBadgeText}>
-              ♡ Ücretsiz
-            </Text>
+      <View style={styles.newFeedCard}>
+        <TouchableOpacity
+          activeOpacity={0.88}
+          accessibilityRole="button"
+          accessibilityLabel={`${item.baslik}, ücretsiz, ${locationOf(item)}`}
+          onPress={() => openListing(item)}
+          style={styles.newFeedCardTap}
+        >
+          <View style={styles.newFeedImage}>
+            {photo ? (
+              <Image source={{ uri: photo }} style={styles.listingImage as ImageStyle} resizeMode="cover" />
+            ) : (
+              <Package size={38} color={F.muted} strokeWidth={1.5} />
+            )}
+            {urgent && (
+              <View style={styles.newFeedUrgentBadge}>
+                <Zap size={11} color="#9A4100" />
+                <Text style={styles.newFeedUrgentText}>Acil</Text>
+              </View>
+            )}
           </View>
-
-          <TouchableOpacity
-            style={styles.favoriteButton}
-            onPress={() => toggleFavorite(item)}
-          >
-            <Heart
-              size={20}
-              color={
-                favorite
-                  ? "#E54867"
-                  : C.purple
-              }
-              fill={
-                favorite
-                  ? "#E54867"
-                  : "none"
-              }
-              strokeWidth={2}
-            />
-          </TouchableOpacity>
-        </View>
-
-        <View style={styles.listingInfo}>
-          <Text
-            style={styles.listingTitle}
-            numberOfLines={2}
-          >
-            {item.baslik}
-          </Text>
-
-          <View style={styles.locationRow}>
-            <MapPin
-              size={12}
-              color={C.muted}
-            />
-
-            <Text
-              style={styles.locationText}
-              numberOfLines={1}
-            >
-              {locationOf(item)}
-            </Text>
+          <View style={styles.newFeedCardInfo}>
+            <Text style={styles.newFeedCardTitle} numberOfLines={1}>{item.baslik}</Text>
+            <View style={styles.newFeedFreeBadge}>
+              <Text style={styles.newFeedFreeText}>Ücretsiz</Text>
+            </View>
+            <View style={styles.newFeedMeta}>
+              <View style={styles.newFeedLocation}>
+                <MapPin size={12} color={F.muted} strokeWidth={1.8} />
+                <Text style={styles.newFeedMetaText} numberOfLines={1}>{item.ilce || item.il || item.sehir || "Konum yok"}</Text>
+              </View>
+              {!!age && (
+                <View style={styles.newFeedAge}>
+                  <Clock3 size={11} color={F.muted} strokeWidth={1.8} />
+                  <Text style={styles.newFeedMetaText} numberOfLines={1}>{age}</Text>
+                </View>
+              )}
+            </View>
           </View>
-        </View>
-      </TouchableOpacity>
+        </TouchableOpacity>
+        <TouchableOpacity
+          activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityLabel={favorite ? "Favorilerden çıkar" : "Favorilere ekle"}
+          accessibilityState={{ selected: favorite }}
+          style={styles.newFeedFavorite}
+          onPress={() => toggleFavorite(item)}
+        >
+          <Heart size={20} color={favorite ? F.orange : F.ink}
+            fill={favorite ? F.orange : "none"} strokeWidth={1.9} />
+        </TouchableOpacity>
+      </View>
     );
   }
 
   // ===================================================
   // GİRİŞ EKRANI
   // ===================================================
+
+  const startupChecking = authLoading || Boolean(
+    userId && (
+      sozlesmeKontrol?.userId !== userId ||
+      (sozlesmeKontrol.status === "complete" && profileCheck?.userId !== userId)
+    )
+  );
+
+  const [startupSlow, setStartupSlow] = useState(false);
+
+  useEffect(() => {
+    setStartupSlow(false);
+    if (!startupChecking) return;
+    const timer = setTimeout(() => setStartupSlow(true), 8000);
+    return () => clearTimeout(timer);
+  }, [startupChecking, userId]);
+
+  if (startupChecking && (!startupSlow || authLoading)) {
+    return (
+      <SafeAreaView style={{
+        flex: 1,
+        backgroundColor: C.white,
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 24
+      }}>
+        <StatusBar barStyle="dark-content" />
+        <Text style={{
+          fontSize: 30,
+          fontWeight: "900",
+          color: C.purple
+        }}>
+          Paylaş <Text style={{ color: C.orange }}>Gitsin</Text>
+        </Text>
+        <ActivityIndicator
+          color={C.purple}
+          size="small"
+          style={{ marginTop: 24 }}
+        />
+        <Text style={{ color: C.muted, marginTop: 12 }}>
+          {startupSlow ? "Bağlantı kontrol ediliyor..." : "Yükleniyor..."}
+        </Text>
+      </SafeAreaView>
+    );
+  }
 
 if (
   userId &&
@@ -5044,7 +5124,7 @@ if (authOpen) {
   // ===================================================
 
   return (
-    <SafeAreaView style={styles.screen}>
+    <SafeAreaView style={[styles.screen, (tab === "kesfet" || tab === "favoriler") && styles.newFeedScreen]}>
       <StatusBar barStyle="dark-content" />
 
       <Modal visible={exploreFiltersOpen} transparent animationType="slide" onRequestClose={() => setExploreFiltersOpen(false)}>
@@ -5058,6 +5138,15 @@ if (authOpen) {
               <TouchableOpacity onPress={() => setExploreFiltersOpen(false)}><X size={25} color={C.ink}/></TouchableOpacity>
             </View>
             <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+              {tab === "favoriler" && (
+                <View style={[styles.newFeedSearch, { marginBottom: 22 }]}>
+                  <Search size={20} color={F.muted} />
+                  <TextInput style={styles.newFeedSearchInput}
+                    value={search} onChangeText={setSearch} placeholder="Favorilerimde ara..."
+                    placeholderTextColor={F.muted} accessibilityLabel="Favorilerimde ara" />
+                  {!!search && <TouchableOpacity onPress={() => setSearch("")} accessibilityLabel="Aramayı temizle"><X size={19} color={F.muted} /></TouchableOpacity>}
+                </View>
+              )}
               <Text style={styles.exploreModalLabel}>Kategori</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{marginBottom: 24}}>
                 {categories.map(({label}) => (
@@ -5089,7 +5178,7 @@ if (authOpen) {
 
       {/* ÜST BAR */}
 
-      {tab !== "mesajlar" && <View style={styles.topBar}>
+      {tab !== "mesajlar" && tab !== "favoriler" && <View style={[styles.topBar, tab === "kesfet" && styles.newFeedTopBar]}>
         <View>
           <Text style={styles.brand}>
             Paylaş{" "}
@@ -5104,12 +5193,16 @@ if (authOpen) {
         </View>
 
         <TouchableOpacity
-          style={styles.notificationButton}
+          style={[styles.notificationButton, tab === "kesfet" && styles.newFeedBell]}
+          accessibilityRole="button"
+          accessibilityLabel="Bildirimler"
           onPress={() => {
             if (requireLogin()) return;
 
-            loadUserData();
             setPage("notifications");
+            void markAllNotificationsRead()
+              .then(() => loadUserData())
+              .catch((error) => console.warn("Bildirim hatasi:", error));
           }}
         >
           <Bell
@@ -5131,319 +5224,194 @@ if (authOpen) {
       </View>}
 
       {/* KEŞFET / FAVORİLER */}
-
-      {tab === "kesfet" ||
-      tab === "favoriler" ? (
+      {tab === "kesfet" || tab === "favoriler" ? (
         <FlatList
           key={`listing-grid-${tab}`}
           data={feedRows}
           renderItem={({ item }) => {
             if (item.type === "ad") {
-              if (IS_EXPO_GO) return null;
-              return (
-                <SafeBannerAd context="AdMob banner:" />
-              );
+              return <SafeBannerAd context="AdMob banner:" feed />;
             }
             return (
-              <View style={styles.listingRow}>
+              <View style={styles.newFeedRow}>
                 {item.items.map((listing) => (
                   <ListingCard key={String(listing.id)} item={listing} />
                 ))}
+                {item.items.length === 1 && <View style={styles.newFeedCardSpacer} />}
               </View>
             );
           }}
           keyExtractor={(item) => item.key}
-          contentContainerStyle={styles.feedContent}
+          contentContainerStyle={styles.newFeedContent}
+          keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={refreshAll}
-              tintColor={C.purple}
-            />
+            <RefreshControl refreshing={refreshing} onRefresh={refreshAll} tintColor={F.purple} />
           }
           ListHeaderComponent={
             <>
-              {tab === "favoriler" && (
-                <View style={styles.favoriteHero}>
-                  <View style={styles.favoriteHeroTop}>
-                    <View style={styles.favoriteHeroIcon}>
-                      <Heart size={26} color={C.white} fill={C.white} strokeWidth={2} />
-                    </View>
-                    <View style={styles.favoriteHeroCounter}>
-                      <Text style={styles.favoriteHeroCounterText}>
-                        {favoriteIds.length} kaydedilen
-                      </Text>
-                    </View>
-                  </View>
-                  <Text style={styles.favoriteHeroTitle}>Favorilerim</Text>
-                  <Text style={styles.favoriteHeroSubtitle}>
-                    Beğendiğin paylaşımlar, tek bir yerde. İhtiyacın olduğunda kolayca bul.
-                  </Text>
-                  <View style={styles.favoriteHeroAccent} />
-                </View>
-              )}
-              {tab === "kesfet" && (
-                <View style={styles.exploreHero}>
-                  <View style={styles.exploreHeroEyebrow}>
-                    <Package size={17} color="#FFE0C4" />
-                    <Text style={styles.exploreHeroEyebrowText}>PAYLAŞ GİTSİN</Text>
-                  </View>
-                  <Text style={styles.exploreHeroTitle}>İhtiyacın olanı bul,kullanmadığını paylaş.</Text>
-                  <TouchableOpacity style={styles.exploreHeroAction} onPress={() => { if (!requireLogin()) setTab("ilan"); }}>
-                    <Plus size={18} color={C.white} />
-                    <Text style={styles.exploreHeroActionText}>Ücretsiz İlan Ver</Text>
-                  </TouchableOpacity>
-                  <View style={styles.exploreHeroGlow} />
-                </View>
-              )}
-              <View style={styles.exploreSearchRow}>
-              <View style={[styles.searchBox, { flex: 1 }]}>
-                <Search
-                  size={21}
-                  color={C.purple}
-                />
-
-                <TextInput
-                  style={styles.searchInput}
-                  value={search}
-                  onChangeText={setSearch}
-                  placeholder={tab === "favoriler" ? "Favorilerimde ara..." : "Ne arıyorsun?"}
-                  placeholderTextColor="#9C93A8"
-                />
-
-                {!!search && (
-                  <TouchableOpacity
-                    onPress={() => setSearch("")}
-                  >
-                    <X
-                      size={18}
-                      color={C.muted}
-                    />
-                  </TouchableOpacity>
-                )}
-              </View>
-              {tab === "kesfet" && (
-                <TouchableOpacity style={styles.exploreFilterButton} onPress={() => setExploreFiltersOpen(true)} accessibilityLabel="Keşfet filtrelerini aç">
-                  <SlidersHorizontal size={22} color={C.purple} />
-                </TouchableOpacity>
-              )}
-              </View>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                style={styles.categoryScroller}
-              >
-                {categories.map(
-                  ({ label, Icon }) => {
-                    const active =
-                      category === label;
-
-                    return (
-                      <TouchableOpacity
-                        key={label}
-                        style={[
-                          styles.categoryCard,
-                          active &&
-                            styles.activeCategory,
-                        ]}
-                        onPress={() =>
-                          setCategory(label)
-                        }
-                      >
-                        <View
-                          style={[
-                            styles.categoryIcon,
-                            active && {
-                              backgroundColor:
-                                "#FFFFFF33",
-                            },
-                          ]}
-                        >
-                          <Icon
-                            size={23}
-                            color={active ? C.white : C.purple}
-                            strokeWidth={1.8}
-                          />
-                        </View>
-
-                        <Text
-                          style={[
-                            styles.categoryText,
-                            active && {
-                              color: C.white,
-                            },
-                          ]}
-                        >
-                          {label}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  }
-                )}
-              </ScrollView>
-
-              {tab === "favoriler" && (
-                <>
-              <View style={styles.filterTitleRow}>
-                <SlidersHorizontal
-                  size={17}
-                  color={C.purple}
-                />
-
-                <Text style={styles.filterTitle}>
-                  Konuma Göre Filtrele
-                </Text>
-              </View>
-
-              <View style={styles.locationFilters}>
-                <View style={{flex: 1}}>
-                  <CityDistrictPicker title="İl" value={citySearch}
-                    options={Object.keys(TURKIYE_IL_ILCELERI)}
-                    placeholder="Tüm iller"
-                    onChange={(city) => {setCitySearch(city); setDistrictSearch("");}} />
-                </View>
-                <View style={{flex: 1}}>
-                  <CityDistrictPicker title="İlçe" value={districtSearch}
-                    options={TURKIYE_IL_ILCELERI[citySearch] || []}
-                    placeholder="Tüm ilçeler" disabled={!citySearch}
-                    onChange={setDistrictSearch} />
-                </View>
-              </View>
-              <View style={styles.searchExtras}>
-                <TouchableOpacity style={[styles.urgentChoice, onlyUrgent && styles.urgentChoiceActive]}
-                  onPress={() => setOnlyUrgent((old) => !old)}>
-                  <Zap size={15} color={C.orange}/>
-                  <Text style={styles.urgentChoiceText}>Sadece acil ilanlar</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.clearFilters}
-                  onPress={() => {
-                    setSearch(""); setCitySearch(""); setDistrictSearch("");
-                    setCategory("Tümü"); setOnlyUrgent(false);
-                  }}>
-                  <X size={15} color={C.muted}/>
-                  <Text style={styles.clearFiltersText}>Filtreleri temizle</Text>
-                </TouchableOpacity>
-              </View>
-
-                </>
-              )}
-              {tab === "kesfet" && (
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  onPress={async () => {
-                    try {
-                      await SozlesmeWebBrowser.openBrowserAsync(
-                        "https://paylasgitsin.tr/destek"
-                      );
-                    } catch {
-                      Alert.alert("Hata", "Destek sayfası açılamadı.");
-                    }
-                  }}
-                  style={{
-                    alignSelf: "flex-end",
-                    paddingVertical: 8,
-                    paddingHorizontal: 8,
-                  }}
-                >
-                  <Text style={{
-                    color: "#7C3AED",
-                    fontSize: 12,
-                    fontWeight: "700",
-                  }}>
-                    Destek ve İletişim
-                  </Text>
-                </TouchableOpacity>
-              )}
-
-{tab === "kesfet" && !IS_EXPO_GO && (<> <TouchableOpacity
-                    onPress={openAdsPrivacyOptions}
-                    accessibilityRole="button"
-                    style={{
-                      alignSelf: "flex-end",
-                      paddingVertical: 10,
-                      paddingHorizontal: 8,
-                    }}
-                  >
-                    <Text style={{
-                      color: "#7C3AED",
-                      fontSize: 11,
-                      fontWeight: "600",
-                    }}>
-                      Reklam Gizlilik Tercihleri
+              {tab === "favoriler" ? (
+                <View style={styles.newFeedFavoriteHeader}>
+                  <View style={styles.newFeedHeadingBody}>
+                    <Text style={styles.newFeedFavoriteTitle}>Favoriler</Text>
+                    <Text style={styles.newFeedFavoriteCount}>
+                      {visibleListings.length} kayıtlı ilan
                     </Text>
+                  </View>
+                  <TouchableOpacity
+                    style={[styles.newFeedFilterButton, feedHasFilters && styles.newFeedFilterActive]}
+                    accessibilityRole="button" accessibilityLabel="Favorileri ara ve filtrele"
+                    onPress={() => setExploreFiltersOpen(true)}
+                  >
+                    <SlidersHorizontal size={21} color={F.purple} strokeWidth={1.9} />
                   </TouchableOpacity>
-                  {!loading && !loadError && visibleListings.length >= 4 && <SafeBannerAd context="Ust banner:" />}
+                </View>
+              ) : (
+                <>
+                  <View style={styles.newFeedLocationRow}>
+                    <TouchableOpacity style={styles.newFeedLocationButton}
+                      accessibilityRole="button" accessibilityLabel="İl ve ilçe seç"
+                      onPress={() => setExploreFiltersOpen(true)}>
+                      <MapPin size={21} color={F.purple} strokeWidth={1.9} />
+                      <Text style={styles.newFeedLocationLabel} numberOfLines={1}>
+                        {[citySearch, districtSearch].filter(Boolean).join(", ") || "Tüm iller"}
+                      </Text>
+                      <ChevronDown size={19} color={F.muted} strokeWidth={1.8} />
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.newFeedFilterButton, feedHasFilters && styles.newFeedFilterActive]}
+                      accessibilityRole="button" accessibilityLabel="Keşfet filtrelerini aç"
+                      onPress={() => setExploreFiltersOpen(true)}
+                    >
+                      <SlidersHorizontal size={21} color={F.ink} strokeWidth={1.9} />
+                    </TouchableOpacity>
+                  </View>
+
+                  <View style={styles.newFeedSearch}>
+                    <Search size={21} color={F.muted} strokeWidth={1.8} />
+                    <TextInput style={styles.newFeedSearchInput}
+                      value={search} onChangeText={setSearch}
+                      placeholder="Ne arıyorsun?" placeholderTextColor={F.muted}
+                      accessibilityLabel="İlan ara" returnKeyType="search" />
+                    {!!search && (
+                      <TouchableOpacity accessibilityRole="button" accessibilityLabel="Aramayı temizle"
+                        onPress={() => setSearch("")}>
+                        <X size={19} color={F.muted} />
+                      </TouchableOpacity>
+                    )}
+                  </View>
+
+                  <View style={styles.newFeedUtilityLinks}>
+                    <TouchableOpacity accessibilityRole="button"
+                      onPress={async () => {
+                        try {
+                          await SozlesmeWebBrowser.openBrowserAsync("https://paylasgitsin.tr/destek");
+                        } catch {
+                          Alert.alert("Hata", "Destek sayfası açılamadı.");
+                        }
+                      }}>
+                      <Text style={styles.newFeedUtilityText}>Destek ve İletişim</Text>
+                    </TouchableOpacity>
+                    {!IS_EXPO_GO && (
+                      <TouchableOpacity accessibilityRole="button" onPress={openAdsPrivacyOptions}>
+                        <Text style={styles.newFeedUtilityText}>Reklam Gizlilik Tercihleri</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+
+                  {!IS_EXPO_GO && !loading && !loadError && visibleListings.length > 0 && (
+                    <SafeBannerAd context="Ust banner:" feed />
+                  )}
+
+                  <View style={styles.newFeedSectionHeader}>
+                    <Text style={styles.newFeedSectionTitle}>Kategoriler</Text>
+                    <TouchableOpacity style={styles.newFeedTextAction}
+                      accessibilityRole="button" accessibilityLabel="Tüm kategorileri gör"
+                      onPress={() => setExploreFiltersOpen(true)}>
+                      <Text style={styles.newFeedActionText}>Tümünü Gör</Text>
+                      <ChevronRight size={15} color={F.purple} />
+                    </TouchableOpacity>
+                  </View>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.newFeedCategories}
+                    style={styles.newFeedCategoryScroll}>
+                    {categories.map(({ label, Icon }, index) => {
+                      const active = category === label;
+                      const colors = feedCategoryColors[index % feedCategoryColors.length];
+                      const CategoryIcon = label === "Tümü" ? LayoutGrid : label === "Elektronik" ? Laptop : Icon;
+                      return (
+                        <TouchableOpacity key={label} activeOpacity={0.8}
+                          accessibilityRole="button" accessibilityLabel={label}
+                          accessibilityState={{ selected: active }}
+                          style={[styles.newFeedCategory, { width: feedCategoryWidth }]}
+                          onPress={() => setCategory(label)}>
+                          <View style={[styles.newFeedCategoryTile, {
+                            backgroundColor: colors[0],
+                            width: Math.min(50, feedCategoryWidth),
+                            height: Math.min(50, feedCategoryWidth),
+                          }, active && { borderColor: colors[1] }]}>
+                            <CategoryIcon size={25} color={colors[1]} strokeWidth={1.8} />
+                          </View>
+                          <Text style={[styles.newFeedCategoryLabel, active && { color: F.purple }]}
+                            numberOfLines={2}>{feedShortCategoryLabels[label] || label}</Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+
+                  <View style={styles.newFeedSectionHeader}>
+                    <Text style={styles.newFeedSectionTitle}>Son Eklenen İlanlar</Text>
+                    <Text style={styles.newFeedCount}>{visibleListings.length} ilan</Text>
+                  </View>
                 </>
               )}
 
-              <View style={styles.listHeader}>
-                <View>
-                  <Text style={styles.sectionTitle}>
-                    {tab === "favoriler"
-                      ? "Kaydedilen İlanlar"
-                      : "Sana Önerilenler"}
-                  </Text>
-
-                  <Text style={styles.listSubtitle}>
-                    {tab === "favoriler"
-                      ? "Kaydettiğin ilanlara hızlıca ulaş."
-                      : "İhtiyacın olan eşya burada olabilir."}
-                  </Text>
-                </View>
-
-                <View style={styles.countBadge}>
-                  <Text style={styles.countText}>
-                    {visibleListings.length} ilan
-                  </Text>
-                </View>
-              </View>
-
+              {feedHasFilters && (
+                <TouchableOpacity style={styles.newFeedClear}
+                  accessibilityRole="button" onPress={resetFeedFilters}>
+                  <X size={15} color={F.muted} />
+                  <Text style={styles.newFeedClearText}>Filtreleri temizle</Text>
+                </TouchableOpacity>
+              )}
               {!!loadError && (
                 <View style={styles.errorBox}>
-                  <AlertCircle
-                    size={18}
-                    color={C.red}
-                  />
-
-                  <Text style={styles.errorText}>
-                    {loadError}
-                  </Text>
+                  <AlertCircle size={18} color={C.red} />
+                  <Text style={styles.errorText}>{loadError}</Text>
                 </View>
               )}
-
               {loading && (
-                <ActivityIndicator
-                  color={C.purple}
-                  size="large"
-                  style={{ marginVertical: 25 }}
-                />
+                <ActivityIndicator color={F.purple} size="large" style={{ marginVertical: 25 }} />
               )}
             </>
           }
-          ListFooterComponent={
-            tab === "kesfet" && !IS_EXPO_GO && !loading && !loadError && visibleListings.length >= 4 ? (
-              <SafeBannerAd context="Alt banner:" />
-            ) : undefined
-          }
-
-      ListEmptyComponent={
-  !loading ? (
-    <EmptyState
-      Icon={tab === "favoriler" ? Heart : Search}
-      title={
-        tab === "favoriler"
-          ? "Favorilerin boş"
-          : "İlan bulunamadı"
-      }
-      description={
-        tab === "favoriler"
-          ? "Beğendiğin ilanların kalp simgesine dokunarak buraya ekleyebilirsin."
-          : "Farklı bir arama veya kategori deneyebilirsin."
-      }
-    />
-  ) : undefined
-}
+          ListEmptyComponent={!loading && !loadError ? (
+            <View style={styles.newFeedEmpty}>
+              {tab === "favoriler" ? (
+                <Heart size={38} color={F.muted} strokeWidth={1.6} />
+              ) : (
+                <Search size={38} color={F.muted} strokeWidth={1.6} />
+              )}
+              <Text style={styles.newFeedEmptyTitle}>
+                {feedHasFilters ? "İlan bulunamadı" : tab === "favoriler" ? "Henüz favorin yok" : "İlan bulunamadı"}
+              </Text>
+              <Text style={styles.newFeedEmptyText}>
+                {feedHasFilters ? "Farklı bir arama veya kategori dene." :
+                  tab === "favoriler" ? "Beğendiğin ilanın kalbine dokun, burada görünsün." :
+                  "Şu anda gösterilecek ilan bulunmuyor."}
+              </Text>
+              {(feedHasFilters || tab === "favoriler") && (
+                <TouchableOpacity style={styles.newFeedEmptyButton} accessibilityRole="button"
+                  onPress={() => {
+                    if (feedHasFilters) resetFeedFilters();
+                    else openTab("kesfet");
+                  }}>
+                  <Text style={styles.newFeedEmptyButtonText}>
+                    {feedHasFilters ? "Filtreleri temizle" : "İlanları keşfet"}
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          ) : undefined}
         />
       ) : tab === "ilan" ? (
         // =================================================
@@ -6321,6 +6289,94 @@ if (authOpen) {
 // =====================================================
 
 const styles = StyleSheet.create({
+  // Yalnızca Keşfet ve Favoriler.
+  newFeedScreen: { backgroundColor: F.white },
+  newFeedTopBar: { borderBottomWidth: 0, paddingHorizontal: 16, paddingBottom: 9 },
+  newFeedBell: { backgroundColor: F.white },
+  newFeedContent: { paddingHorizontal: 14, paddingTop: 7, paddingBottom: 24, flexGrow: 1 },
+  newFeedLocationRow: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 10 },
+  newFeedLocationButton: {
+    flex: 1, flexDirection: "row", alignItems: "center", gap: 10,
+    minHeight: 46, paddingHorizontal: 12, borderRadius: 12,
+    borderWidth: 1, borderColor: F.border, backgroundColor: F.white,
+  },
+  newFeedLocationLabel: { flex: 1, color: F.ink, fontSize: 14, fontWeight: "700" },
+  newFeedFilterButton: {
+    width: 46, height: 46, borderRadius: 12, borderWidth: 1,
+    borderColor: F.border, alignItems: "center", justifyContent: "center",
+    backgroundColor: F.white,
+  },
+  newFeedFilterActive: { borderColor: F.purple, backgroundColor: "#F3ECFB" },
+  newFeedSearch: {
+    flexDirection: "row", alignItems: "center", gap: 10, minHeight: 46,
+    borderRadius: 12, backgroundColor: F.surface, paddingHorizontal: 13, marginBottom: 12,
+  },
+  newFeedSearchInput: { flex: 1, minWidth: 0, fontSize: 15, color: F.ink, paddingVertical: 10 },
+  newFeedAd: {
+    borderWidth: 1, borderColor: F.border, borderRadius: 14,
+    marginTop: 2, marginBottom: 8, paddingVertical: 8,
+  },
+  newFeedSectionHeader: {
+    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+    gap: 7, marginTop: 15, marginBottom: 12,
+  },
+  newFeedSectionTitle: { flexShrink: 1, color: F.ink, fontSize: 19, fontWeight: "800", letterSpacing: -0.5 },
+  newFeedTextAction: { flexDirection: "row", alignItems: "center", paddingVertical: 5, gap: 1 },
+  newFeedActionText: { color: F.purple, fontSize: 12, fontWeight: "700" },
+  newFeedCount: { color: F.muted, fontSize: 12, fontWeight: "600" },
+  newFeedCategoryScroll: { flexGrow: 0, marginBottom: 5 },
+  newFeedCategories: { gap: 7, paddingBottom: 5, paddingRight: 1 },
+  newFeedCategory: { width: 54, alignItems: "center", gap: 6 },
+  newFeedCategoryTile: {
+    width: 50, height: 50, borderRadius: 14, borderWidth: 1.5,
+    borderColor: "transparent", alignItems: "center", justifyContent: "center",
+  },
+  newFeedCategoryLabel: { textAlign: "center", color: F.ink, fontSize: 10, fontWeight: "700", lineHeight: 13 },
+  newFeedRow: { flexDirection: "row", gap: 12, marginBottom: 12 },
+  newFeedCard: {
+    flex: 1, minWidth: 0, borderWidth: 1, borderColor: F.border, backgroundColor: F.white,
+    borderRadius: 14, overflow: "hidden",
+  },
+  newFeedCardSpacer: { flex: 1, minWidth: 0 },
+  newFeedCardTap: { flex: 1 },
+  newFeedImage: { width: "100%", aspectRatio: 4 / 3, backgroundColor: F.surface, alignItems: "center", justifyContent: "center" },
+  newFeedUrgentBadge: {
+    position: "absolute", top: 8, left: 8, flexDirection: "row", alignItems: "center",
+    gap: 3, backgroundColor: "#FFF0E3", borderRadius: 10, paddingHorizontal: 7, paddingVertical: 4,
+  },
+  newFeedUrgentText: { color: "#9A4100", fontSize: 10, fontWeight: "700" },
+  newFeedFavorite: {
+    position: "absolute", top: 7, right: 7, width: 36, height: 36,
+    borderRadius: 18, backgroundColor: F.white, alignItems: "center", justifyContent: "center",
+  },
+  newFeedCardInfo: { paddingHorizontal: 10, paddingTop: 9, paddingBottom: 11 },
+  newFeedCardTitle: { color: F.ink, fontSize: 13, fontWeight: "800", letterSpacing: -0.2 },
+  newFeedFreeBadge: {
+    alignSelf: "flex-start", borderRadius: 20, backgroundColor: F.purple,
+    paddingHorizontal: 10, paddingVertical: 3, marginTop: 6, marginBottom: 7,
+  },
+  newFeedFreeText: { color: F.white, fontSize: 10, fontWeight: "700" },
+  newFeedMeta: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4 },
+  newFeedLocation: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 3 },
+  newFeedAge: { flexDirection: "row", alignItems: "center", gap: 3, flexShrink: 0 },
+  newFeedMetaText: { color: F.muted, fontSize: 10, fontWeight: "600", flexShrink: 1 },
+  newFeedFavoriteHeader: {
+    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+    gap: 12, marginTop: 12, marginBottom: 18,
+  },
+  newFeedHeadingBody: { flex: 1, minWidth: 0 },
+  newFeedFavoriteTitle: { color: F.ink, fontSize: 25, fontWeight: "800", letterSpacing: -0.7 },
+  newFeedFavoriteCount: { color: F.muted, fontSize: 13, fontWeight: "600", marginTop: 5 },
+  newFeedClear: { flexDirection: "row", alignItems: "center", gap: 5, alignSelf: "flex-end", paddingVertical: 7, marginBottom: 6 },
+  newFeedClearText: { color: F.muted, fontSize: 12, fontWeight: "600" },
+  newFeedEmpty: { alignItems: "center", paddingHorizontal: 20, paddingVertical: 46, gap: 9 },
+  newFeedEmptyTitle: { color: F.ink, fontSize: 19, fontWeight: "800", textAlign: "center" },
+  newFeedEmptyText: { color: F.muted, fontSize: 13, textAlign: "center", lineHeight: 20 },
+  newFeedEmptyButton: { marginTop: 10, backgroundColor: F.purple, borderRadius: 12, paddingHorizontal: 19, paddingVertical: 13 },
+  newFeedEmptyButtonText: { color: F.white, fontSize: 13, fontWeight: "700" },
+  newFeedUtilityLinks: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", columnGap: 12, marginTop: -7, marginBottom: 5 },
+  newFeedUtilityText: { color: F.purple, fontSize: 11, fontWeight: "600", paddingVertical: 7 },
+
   pgManageCard: {
     backgroundColor: C.white, borderWidth: 1, borderColor: C.border,
     borderRadius: 20, padding: 14, marginBottom: 13,
